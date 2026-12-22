@@ -1,0 +1,2 @@
+# Lovelace Studio beta
+Start the add-on and select Open Web UI. Download the ZIP and review it locally before sharing. Redaction is best effort. This release exports storage-mode dashboards and selected registry fields, frontend directory names and theme filenames. YAML-mode dashboards and theme contents are not yet supported. No configuration writes or automatic uploads. Requires Home Assistant Supervisor and amd64 or aarch64. If downloads fail in the companion app, use Home Assistant in Safari.
