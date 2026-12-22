@@ -1,4 +1,4 @@
-import base64, io, json, tempfile, threading, unittest, zipfile
+import base64, io, json, tempfile, threading, unittest, zipfile, http.client
 from pathlib import Path
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
@@ -69,6 +69,25 @@ class StudioTest(unittest.TestCase):
             with zipfile.ZipFile(io.BytesIO(r.read())) as z:self.assertIsNone(z.testzip())
         req=Request(self.url+"/api/save",data=data,headers={"Content-Type":"application/json","X-Studio-CSRF":app.CSRF})
         self.assertTrue(json.loads(urlopen(req).read())["path"].startswith("/share/lovelace-studio/"))
+    def test_streamed_ingress(self):
+        app.INGRESS_IP="127.0.0.1"
+        body=json.dumps({"images":[],"metadata":None}).encode()
+        conn=http.client.HTTPConnection("127.0.0.1",self.server.server_port,timeout=5)
+        conn.request("POST","/api/export",body=iter([body[:10],body[10:]]),
+                     headers={"Content-Type":"application/json","X-Studio-CSRF":app.CSRF},
+                     encode_chunked=True)
+        with conn.getresponse() as response:
+            self.assertEqual(response.status,200)
+            with zipfile.ZipFile(io.BytesIO(response.read())) as z:self.assertIsNone(z.testzip())
+        conn.close()
+        with urlopen(self.url+"/api/configuration-export") as response:
+            self.assertEqual(response.headers.get_content_type(),"application/zip")
+            with zipfile.ZipFile(io.BytesIO(response.read())) as z:self.assertIsNone(z.testzip())
+        conn=http.client.HTTPConnection("127.0.0.1",self.server.server_port,timeout=5)
+        conn.request("POST","/api/export",body=b"not-a-chunk\r\n",
+                     headers={"Content-Type":"application/json","X-Studio-CSRF":app.CSRF,"Transfer-Encoding":"chunked"})
+        with conn.getresponse() as response:self.assertEqual(response.status,400)
+        conn.close()
     def test_config(self):
         d=yaml.safe_load(Path("config.yaml").read_text())
         self.assertTrue(d["map"][0]["read_only"])

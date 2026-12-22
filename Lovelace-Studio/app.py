@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 import yaml
 
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 ROOT = Path("/homeassistant")
 SHARE = Path("/share")
 ASSETS = Path(__file__).resolve().parent
@@ -220,6 +220,8 @@ class Handler(BaseHTTPRequestHandler):
                     "entities":len(data.get("core.entity_registry.json",{}).get("entities",[])),
                     "devices":len(data.get("core.device_registry.json",{}).get("devices",[])),
                     "areas":len(data.get("core.area_registry.json",{}).get("areas",[]))})
+            elif path == "/api/configuration-export":
+                self.reply(make_zip(collect(), {}), "application/zip", attachment="lovelace-studio-configuration.zip")
             elif path == "/capture-plan.json":
                 self.json_reply(capture_plan(collect()), attachment="capture-plan.json")
             elif path == "/capture.py":
@@ -228,6 +230,55 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_error(404)
         except Exception:
             self.json_reply({"error":"Could not read the requested data. Check the add-on configuration."},500)
+    def read_request_body(self):
+        """Accept either fixed-length or ingress-streamed HTTP request bodies."""
+        self.connection.settimeout(45)
+        encodings = self.headers.get_all("Transfer-Encoding", [])
+        lengths = self.headers.get_all("Content-Length", [])
+        if encodings:
+            if lengths or len(encodings) != 1 or encodings[0].strip().lower() != "chunked":
+                raise ValueError("Unsupported or ambiguous request framing.")
+            body = bytearray()
+            # Every chunk must be terminated by CRLF; bound header and body sizes.
+            while True:
+                line = self.rfile.readline(129)
+                if len(line) > 128 or not line.endswith(b"\r\n"):
+                    raise ValueError("Malformed or incomplete streamed export.")
+                token = line[:-2].split(b";", 1)[0]
+                if not re.fullmatch(rb"[0-9a-fA-F]{1,16}", token):
+                    raise ValueError("Invalid streamed export chunk.")
+                size = int(token, 16)
+                if size == 0:
+                    # Consume bounded optional trailer headers.
+                    total = 0
+                    for _ in range(33):
+                        trailer = self.rfile.readline(1025)
+                        total += len(trailer)
+                        if trailer == b"\r\n":
+                            if not body:
+                                raise ValueError("Export request body was empty.")
+                            return bytes(body)
+                        if total > 8192 or len(trailer) > 1024 or not trailer.endswith(b"\r\n"):
+                            raise ValueError("Invalid streamed export trailer.")
+                    raise ValueError("Too many streamed export trailers.")
+                if size > MAX_BODY - len(body):
+                    raise ValueError("Export exceeds the size limit. Remove some screenshots and retry.")
+                data = self.rfile.read(size)
+                if len(data) != size or self.rfile.read(2) != b"\r\n":
+                    raise ValueError("Incomplete streamed export. Try again.")
+                body.extend(data)
+        if len(lengths) != 1 or not re.fullmatch(r"[0-9]{1,12}", lengths[0].strip()):
+            raise ValueError("The gateway supplied no usable request length. Try configuration-only download, or refresh and retry.")
+        size = int(lengths[0])
+        if size == 0:
+            raise ValueError("Export request body was empty.")
+        if size > MAX_BODY:
+            raise ValueError("Export exceeds the size limit. Remove some screenshots and retry.")
+        body = self.rfile.read(size)
+        if len(body) != size:
+            raise ValueError("Incomplete export body. Try again.")
+        return body
+
     def do_POST(self):
         if not self.permitted(): return
         if self.headers.get("X-Studio-CSRF") != CSRF:
@@ -240,10 +291,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if self.headers.get_content_type() != "application/json":
                 raise ValueError("Expected JSON.")
-            size = int(self.headers.get("Content-Length","0"))
-            if not (0 < size <= MAX_BODY):
-                raise ValueError("Export is too large or empty. Remove some screenshots and retry.")
-            request = json.loads(self.rfile.read(size))
+            request = json.loads(self.read_request_body())
             if not isinstance(request, dict):
                 raise ValueError("Expected an export object.")
             content = make_zip(collect(), request)
