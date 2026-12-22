@@ -1,18 +1,21 @@
-name: Lovelace Studio
-version: '0.1.0'
+name: Lovelace Studio Beta
+version: '0.2.0'
 slug: lovelace_studio
-description: Read-only dashboard discovery and export
-url: https://github.com/Game2Freak/Lovelace-Studio
+description: Local dashboard discovery, screenshot collection and export
+url: https://github.com/Game2Freak/Lovelace-Studio/tree/development
 arch: [amd64, aarch64]
 startup: application
 boot: manual
 stage: experimental
 ingress: true
 ingress_port: 8099
+ingress_stream: true
 panel_admin: true
 panel_icon: mdi:view-dashboard-outline
 map:
   - type: homeassistant_config
     read_only: true
+  - type: share
+    read_only: false
 options: {}
 schema: {}

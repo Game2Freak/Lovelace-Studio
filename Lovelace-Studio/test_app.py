@@ -1,0 +1,78 @@
+import base64, io, json, tempfile, threading, unittest, zipfile
+from pathlib import Path
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+from http.server import ThreadingHTTPServer
+import app, capture, yaml
+
+class StudioTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory()
+        self.old_root,self.old_share,self.old_ip=app.ROOT,app.SHARE,app.INGRESS_IP
+        app.ROOT=Path(self.tmp.name)/"ha"
+        app.SHARE=Path(self.tmp.name)/"share"
+        app.SHARE.mkdir()
+        store=app.ROOT/".storage"
+        store.mkdir(parents=True)
+        (app.ROOT/".HA_VERSION").write_text("2026.12.3")
+        (store/"lovelace.lovelace").write_text(json.dumps({"data":{"config":{"views":[{"title":"Home","path":"default_view"},{"title":"Cameras","path":"cameras"}],"access_token":"test"}}}))
+        (store/"core.entity_registry").write_text(json.dumps({"data":{"entities":[{"entity_id":"sensor.battery","unique_id":"private","original_device_class":"battery"}]}}))
+        (store/"auth").write_text('{"private":"do not export"}')
+        (app.ROOT/"themes").mkdir()
+        (app.ROOT/"themes"/"dark.yaml").write_text("Dark:\n  primary-color: '#123456'\n  custom-secret: !secret test\n")
+        (app.ROOT/"themes"/"secrets.yaml").write_text("password: should-not-be-read")
+        self.server=ThreadingHTTPServer(("127.0.0.1",0),app.Handler)
+        self.thread=threading.Thread(target=self.server.serve_forever,daemon=True)
+        self.thread.start()
+        self.url=f"http://127.0.0.1:{self.server.server_port}"
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join()
+        app.ROOT,app.SHARE,app.INGRESS_IP=self.old_root,self.old_share,self.old_ip
+        self.tmp.cleanup()
+    def test_collect(self):
+        data=app.collect()
+        self.assertEqual(data["lovelace.lovelace.json"]["data"]["config"]["access_token"],"[REDACTED]")
+        self.assertNotIn("unique_id",data["core.entity_registry.json"]["entities"][0])
+        self.assertNotIn("auth.json",data)
+        self.assertNotIn("themes/secrets.yaml.json",data)
+        self.assertEqual(data["themes/dark.yaml.json"]["Dark"]["custom-secret"],"[REDACTED]")
+        self.assertEqual(len(app.capture_plan(data)["pages"]),2)
+        self.assertEqual(len(capture.plan_pages(app.capture_plan(data))),1)
+    def test_zip(self):
+        fake_jpeg=b"\xff\xd8image\xff\xd9"
+        body=app.make_zip(app.collect(),{"images":[{"name":"../image.jpg","data":base64.b64encode(fake_jpeg).decode()}],"metadata":[{"entity_id":"sensor.battery","state":"22","password":"secret"}]})
+        with zipfile.ZipFile(io.BytesIO(body)) as z:
+            self.assertIsNone(z.testzip())
+            self.assertIn("screenshots/01-image.jpg", z.namelist())
+            self.assertNotIn("password",json.loads(z.read("live_metadata.json"))[0])
+        path=app.save_local(body)
+        self.assertTrue((app.SHARE/"lovelace-studio"/Path(path).name).is_file())
+        with self.assertRaises(ValueError):
+            app.make_zip({},{"images":[{"data":base64.b64encode(b"html").decode()}]})
+    def test_http(self):
+        with self.assertRaises(HTTPError) as ctx:
+            urlopen(self.url+"/")
+        self.assertEqual(ctx.exception.code,403)
+        app.INGRESS_IP="127.0.0.1"
+        self.assertIn(b"Visual discovery",urlopen(self.url+"/").read())
+        self.assertEqual(json.loads(urlopen(self.url+"/api/status").read())["entities"],1)
+        data=json.dumps({"images":[],"metadata":None}).encode()
+        with self.assertRaises(HTTPError) as ctx:
+            urlopen(Request(self.url+"/api/export",data=data,headers={"Content-Type":"application/json"}))
+        self.assertEqual(ctx.exception.code,403)
+        req=Request(self.url+"/api/export",data=data,headers={"Content-Type":"application/json","X-Studio-CSRF":app.CSRF})
+        with urlopen(req) as r:
+            self.assertEqual(r.headers.get_content_type(),"application/zip")
+            self.assertIn("attachment",r.headers["Content-Disposition"])
+            with zipfile.ZipFile(io.BytesIO(r.read())) as z:self.assertIsNone(z.testzip())
+        req=Request(self.url+"/api/save",data=data,headers={"Content-Type":"application/json","X-Studio-CSRF":app.CSRF})
+        self.assertTrue(json.loads(urlopen(req).read())["path"].startswith("/share/lovelace-studio/"))
+    def test_config(self):
+        d=yaml.safe_load(Path("config.yaml").read_text())
+        self.assertTrue(d["map"][0]["read_only"])
+        self.assertFalse(d.get("homeassistant_api",False))
+        self.assertEqual(set(d["arch"]),{"amd64","aarch64"})
+
+if __name__=="__main__": unittest.main(verbosity=2)
