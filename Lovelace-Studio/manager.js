@@ -19,10 +19,40 @@ function updateButtons(){
 }
 async function api(action,body={}){
  const r=await fetch('./api/dashboard/'+action,{method:'POST',headers:{'Content-Type':'application/json','X-Studio-CSRF':csrf},cache:'no-store',body:JSON.stringify(body)});
+ if(r.status===413)throw Error('Home Assistant gateway rejected the '+action+' request as too large (413). Refresh to the latest Beta and try again. Your draft is retained; no successful update has been confirmed.');
  let data;
  try{data=await r.json()}catch{throw Error('Home Assistant gateway returned an unexpected response. Status '+r.status+'.')}
  if(!r.ok){const err=Error(data.error||('Operation failed ('+r.status+')'));err.status=r.status;throw err;}
  return data;
+}
+async function uploadPreview(draft){
+ const bytes=new TextEncoder().encode(draft);
+ if(!bytes.length||bytes.length>limit)throw Error('Choose or paste non-empty YAML up to 6 MiB.');
+ let id=null;
+ try{
+  $('preview').textContent='Preparing draft…';
+  const upload=await api('upload-start',{...target(),size:bytes.length});
+  id=upload.upload_id;
+  const chunkSize=upload.chunk_size;
+  if(typeof id!=='string'||!Number.isInteger(chunkSize)||chunkSize<1||chunkSize>48*1024)throw Error('Unexpected upload settings. Refresh Lovelace Studio.');
+  for(let offset=0;offset<bytes.length;offset+=chunkSize){
+   const part=bytes.subarray(offset,offset+chunkSize);
+   let binary='';
+   // Convert bytes without large argument lists; UTF-8 can span part boundaries.
+   for(const byte of part)binary+=String.fromCharCode(byte);
+   const result=await api('upload-part',{upload_id:id,offset,data:btoa(binary)});
+   if(result.received!==offset+part.length)throw Error('Draft upload was not acknowledged. Validate again.');
+   const progress='Uploading draft… '+Math.round(result.received/bytes.length*100)+'%';
+   status(progress);$('preview').textContent=progress;
+  }
+  status('Validating and comparing complete YAML…');$('preview').textContent='Validating…';
+  const result=await api('upload-finish',{upload_id:id});
+  id=null;
+  return result;
+ }finally{
+  $('preview').textContent='Validate & compare';
+  if(id)try{await api('upload-cancel',{upload_id:id})}catch{/* Expires automatically. */}
+ }
 }
 async function run(fn){
  if(busy)return;
@@ -136,7 +166,7 @@ $('yaml').addEventListener('input',markDirty);$('yaml').addEventListener('scroll
 $('file').onchange=()=>run(async()=>{const file=$('file').files?.[0];$('file').value='';if(!file)return;if(!confirmDiscard())return;if(file.size>limit)throw Error('YAML file exceeds 6 MiB.');let raw;try{raw=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer())}catch{throw Error('The file is not valid UTF-8 YAML.')};setYaml(raw);status('Imported '+file.name+' as a draft. Validate & compare before applying.')});
 $('download').onclick=()=>{if(loaded) download(original,loaded.path+'-live.yaml')};$('draft').onclick=()=>{if(loaded)download($('yaml').value,loaded.path+'-edited.yaml')};
 $('share').onclick=()=>run(async()=>{if(!window.confirm('Save an unredacted copy of the current live dashboard to your shared folder?'))return;const r=await api('share',target());status('Saved privately on your local share:\n'+r.path+'\nOpen it in Nextpad++ or Files.')});
-$('preview').onclick=()=>run(async()=>{if(uncertain)throw Error('Reload before applying another update.');const draft=$('yaml').value;if(new Blob([draft]).size>limit)throw Error('YAML exceeds 6 MiB.');clearPreview();status('Validating and comparing…');showPreview(await api('preview',{...target(),yaml:draft}));});
+$('preview').onclick=()=>run(async()=>{if(uncertain)throw Error('Reload before applying another update.');const draft=$('yaml').value;if(new Blob([draft]).size>limit)throw Error('YAML exceeds 6 MiB.');clearPreview();status('Validating and comparing…');showPreview(await uploadPreview(draft));});
 $('confirm').oninput=updateButtons;$('ack').onchange=updateButtons;$('cancel').onclick=()=>{clearPreview();status('Preview cancelled. No dashboard changes.')};
 $('apply').onclick=()=>run(async()=>{
  if(!preview||!$('ack').checked||$('confirm').value!==preview.path)return;

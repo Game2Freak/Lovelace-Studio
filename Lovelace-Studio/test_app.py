@@ -115,6 +115,46 @@ class StudioTest(unittest.TestCase):
             result=post("apply",{"preview_id":preview["preview_id"],"confirm":TARGET["path"],"confirmed":True})
             self.assertIn("backup_id",result)
             self.assertEqual(len(core.saves),1)
+    def test_large_dashboard_preview_through_small_request_gateway(self):
+        app.INGRESS_IP="127.0.0.1"
+        import dashboard_manager as dm
+        core=FakeCore()
+        # Realistic 26-view payload, including emoji and multiline card text.
+        config={"views":[{"path":f"view-{i}","title":f"Room {i}","cards":[{"type":"markdown","content":("🎮 Café \n"*2400)+"Original"}]} for i in range(26)]}
+        core.data[TARGET["path"]]=config
+        manager=dm.DashboardManager(Path(self.tmp.name)/"backups",app.SHARE,lambda:core)
+        gateway_limit=96*1024
+        request_sizes=[]
+        def post(action,data):
+            body=json.dumps(data).encode()
+            request_sizes.append(len(body))
+            if len(body)>gateway_limit:raise HTTPError(self.url,413,"Request Too Large",None,None)
+            with urlopen(Request(self.url+"/api/dashboard/"+action,data=body,headers={"Content-Type":"application/json","X-Studio-CSRF":app.CSRF})) as resp:
+                return json.loads(resp.read())
+        with patch.object(app,"MANAGER",manager):
+            target={"path":TARGET["path"],"dashboard_id":TARGET["id"]}
+            loaded=post("load",target)
+            target["baseline"]=loaded["baseline"]
+            draft=loaded["yaml"].replace("Original","Edited",1)
+            raw=draft.encode()
+            self.assertGreater(len(raw),809*1024)
+            with self.assertRaises(HTTPError) as err:post("preview",{**target,"yaml":draft})
+            self.assertEqual(err.exception.code,413)
+            request_sizes.clear()
+            start=post("upload-start",{**target,"size":len(raw)})
+            for offset in range(0,len(raw),start["chunk_size"]):
+                part=raw[offset:offset+start["chunk_size"]]
+                self.assertEqual(post("upload-part",{"upload_id":start["upload_id"],"offset":offset,"data":base64.b64encode(part).decode()})["received"],offset+len(part))
+            preview=post("upload-finish",{"upload_id":start["upload_id"]})
+            self.assertIn("Edited",preview["diff"])
+            self.assertEqual(len(preview["proposed_views"]),26)
+            self.assertEqual(core.saves,[])
+            self.assertLessEqual(max(request_sizes),gateway_limit)
+            self.assertEqual(dm.digest(manager.previews[preview["preview_id"]]["config"]),dm.digest(dm.parse_yaml(draft)))
+            result=post("apply",{"preview_id":preview["preview_id"],"confirm":TARGET["path"],"confirmed":True})
+            self.assertEqual(manager._read_backup(result["backup_id"])["config"],config)
+            self.assertEqual(core.data[TARGET["path"]],dm.parse_yaml(draft))
+            self.assertEqual(len(core.saves),1)
     def test_config(self):
         d=yaml.safe_load(Path("config.yaml").read_text())
         self.assertTrue(d["map"][0]["read_only"])

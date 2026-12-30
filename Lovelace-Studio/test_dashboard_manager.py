@@ -1,3 +1,4 @@
+import base64
 import copy
 import json
 import os
@@ -142,6 +143,46 @@ class ManagerTests(unittest.TestCase):
         path=self.dir/"backups"/(ident+".json")
         backup=(self.dir/"outside.json");path.rename(backup);path.symlink_to(backup)
         with self.assertRaises(dm.StudioError):self.m._read_backup(ident)
+    def start_upload(self, data, **kwargs):
+        return self.m.dispatch("upload-start", {**self.req, "size":len(data), **kwargs})["upload_id"]
+    def part(self, ident, offset, data):
+        return self.m.dispatch("upload-part", {"upload_id":ident, "offset":offset, "data":base64.b64encode(data).decode()})
+    def finish(self, ident):
+        return self.m.dispatch("upload-finish", {"upload_id":ident})
+    def test_upload_unicode_stale_baseline_and_no_save(self):
+        data=dm.as_yaml(NEW).encode()
+        ident=self.start_upload(data)
+        self.part(ident,0,data)
+        self.core.data[TARGET["path"]]["title"]="Manual edit"
+        with self.assertRaisesRegex(dm.StudioError,"changed since it was loaded"):
+            self.finish(ident)
+        self.assertEqual(self.core.saves,[])
+        self.assertNotIn(ident,self.m.uploads)
+    def test_upload_incomplete_invalid_and_cancel(self):
+        data=b"x"*(dm.UPLOAD_CHUNK+1)
+        ident=self.start_upload(data)
+        with self.assertRaisesRegex(dm.StudioError,"incomplete"):self.finish(ident)
+        with self.assertRaisesRegex(dm.StudioError,"out of sequence"):self.part(ident,1,data[:dm.UPLOAD_CHUNK])
+        with self.assertRaisesRegex(dm.StudioError,"unexpected length"):self.part(ident,0,b"x")
+        with self.assertRaisesRegex(dm.StudioError,"too large"):self.part(ident,0,data+b"xxx")
+        with self.assertRaisesRegex(dm.StudioError,"encoding"):
+            self.m.dispatch("upload-part",{"upload_id":ident,"offset":0,"data":"!!!!"})
+        self.assertEqual(self.part(ident,0,data[:dm.UPLOAD_CHUNK])["received"],dm.UPLOAD_CHUNK)
+        with self.assertRaisesRegex(dm.StudioError,"out of sequence"):self.part(ident,0,data[:dm.UPLOAD_CHUNK])
+        self.m.dispatch("upload-cancel",{"upload_id":ident})
+        with self.assertRaisesRegex(dm.StudioError,"expired"):self.finish(ident)
+        self.assertEqual(self.core.saves,[])
+    def test_upload_expiry_limits_and_invalid_utf8(self):
+        with self.assertRaises(dm.StudioError):self.start_upload(b"x",size=dm.MAX_YAML+1)
+        with self.assertRaises(dm.StudioError):self.start_upload(b"x",size=True)
+        ids=[self.start_upload(b"x") for _ in range(dm.MAX_UPLOADS)]
+        with self.assertRaisesRegex(dm.StudioError,"Too many"):self.start_upload(b"x")
+        for ident in ids:self.m.uploads[ident]["expires"]=0
+        ident=self.start_upload(b"\xff")
+        self.assertEqual(len(self.m.uploads),1)
+        self.part(ident,0,b"\xff")
+        with self.assertRaisesRegex(dm.StudioError,"valid UTF-8"):self.finish(ident)
+        self.assertEqual(self.core.saves,[])
     def test_bad_input(self):
         for raw in ["views: []","views: not-a-list","views: [wrong]","views: [{path: a}, {path: a}]",
                     "views: [{path: 1}]", "views: []\nviews: [{}]","views: [!include other.yaml]",

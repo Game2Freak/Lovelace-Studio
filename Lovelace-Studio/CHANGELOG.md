@@ -1,3 +1,9 @@
+# 0.3.1 Beta — large dashboard uploads
+- Send edited YAML as separate bounded 48 KiB byte parts for validation, avoiding single large JSON requests through Home Assistant ingress/reverse proxies (HTTP 413).
+- Show upload progress and distinguish gateway request-size errors; retain the full draft after a failed upload.
+- Enforce upload size, sequence, UTF-8, expiry and bounded concurrent uploads before handing the complete draft to the existing preview/confirmation workflow. No additional permission or direct dashboard file writes.
+- Add regression tests for large UTF-8 configuration uploads, incomplete/invalid parts, expiry, and stale live revisions.
+
 # 0.3.0 Beta — dashboard manager
 - Load current storage-mode dashboard via Home Assistant Core's Lovelace API; export full local YAML and explicit Samba-share copy for Nextpad++.
 - Import from Files, paste or edit raw YAML; optional lightweight syntax-colour overlay.

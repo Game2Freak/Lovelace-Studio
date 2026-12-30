@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 import yaml
 from dashboard_manager import DashboardManager, StudioError
 
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 ROOT = Path("/homeassistant")
 SHARE = Path("/share")
 MANAGER = DashboardManager(Path("/data/lovelace-studio-backups"), SHARE)
@@ -290,7 +290,7 @@ class Handler(BaseHTTPRequestHandler):
             self.json_reply({"error":"Refresh Lovelace Studio and try again."},403)
             return
         path = urlsplit(self.path).path
-        manager_actions = {"list","load","share","preview","apply","backups","backup-download","backup-delete","restore-preview"}
+        manager_actions = {"list","load","share","preview","apply","backups","backup-download","backup-delete","restore-preview","upload-start","upload-part","upload-finish","upload-cancel"}
         manager_prefix = "/api/dashboard/"
         manager_action = path[len(manager_prefix):] if path.startswith(manager_prefix) else None
         if path not in ("/api/export","/api/save") and manager_action not in manager_actions:
@@ -299,7 +299,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if self.headers.get_content_type() != "application/json":
                 raise ValueError("Expected JSON.")
-            request = json.loads(self.read_request_body(16 * 1024 * 1024 if manager_action else MAX_BODY))
+            max_body = (96 * 1024 if manager_action and manager_action.startswith("upload-") else
+                        16 * 1024 * 1024 if manager_action else MAX_BODY)
+            request = json.loads(self.read_request_body(max_body))
             if not isinstance(request, dict):
                 raise ValueError("Expected a request object.")
             if manager_action:

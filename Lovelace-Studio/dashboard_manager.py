@@ -1,6 +1,8 @@
 """Limited, admin-ingress dashboard manager. No direct writes to HA storage."""
 from __future__ import annotations
 
+import base64
+import binascii
 import datetime as dt
 import difflib
 import hashlib
@@ -24,6 +26,9 @@ MAX_CONFIG = 12 * 1024 * 1024
 MAX_NODES = 250_000
 MAX_DEPTH = 64
 MAX_PREVIEWS = 4
+UPLOAD_CHUNK = 48 * 1024
+MAX_UPLOADS = 4
+UPLOAD_TTL = 15 * 60
 PREVIEW_TTL = 15 * 60
 MAX_DIFF_LINES = 1200
 BACKUP_LIMIT = 200
@@ -275,6 +280,7 @@ class DashboardManager:
         self.session_factory = session_factory
         self.lock = threading.RLock()
         self.previews = {}
+        self.uploads = {}
 
     def _target(self, session, request):
         path, ident = request.get("path"), request.get("dashboard_id")
@@ -295,6 +301,63 @@ class DashboardManager:
         now = time.monotonic()
         for key in list(self.previews):
             if self.previews[key]["expires"] < now: del self.previews[key]
+
+    def _prune_uploads(self):
+        now = time.monotonic()
+        for key in list(self.uploads):
+            if self.uploads[key]["expires"] <= now:
+                del self.uploads[key]
+
+    def _upload(self, action, request):
+        """Assemble a bounded UTF-8 draft from small independent HTTP requests."""
+        self._prune_uploads()
+        if action == "upload-start":
+            size = request.get("size")
+            path, ident, baseline = (request.get(k) for k in ("path", "dashboard_id", "baseline"))
+            if not isinstance(path, str) or not SAFE_PATH.fullmatch(path) or not isinstance(ident, str) or not SAFE_ID.fullmatch(ident) or not isinstance(baseline, str) or not REVISION.fullmatch(baseline):
+                raise StudioError("Load the current dashboard before uploading.")
+            if type(size) is not int or not 0 < size <= MAX_YAML:
+                raise StudioError("Choose a non-empty YAML draft no larger than 6 MiB.", 413)
+            if len(self.uploads) >= MAX_UPLOADS:
+                raise StudioError("Too many unfinished uploads. Wait for an upload to finish or expire and retry.", 429)
+            key = secrets.token_urlsafe(32)
+            self.uploads[key] = {"target": {"path": path, "dashboard_id": ident, "baseline": baseline},
+                                 "size": size, "data": bytearray(), "expires": time.monotonic() + UPLOAD_TTL}
+            return {"upload_id": key, "chunk_size": UPLOAD_CHUNK}
+        key = request.get("upload_id")
+        if not isinstance(key, str) or key not in self.uploads:
+            raise StudioError("Draft upload expired or was cancelled. Validate again.", 409)
+        upload = self.uploads[key]
+        if action == "upload-cancel":
+            del self.uploads[key]
+            return {"cancelled": True}
+        if action == "upload-part":
+            offset, encoded = request.get("offset"), request.get("data")
+            received = len(upload["data"])
+            expected = min(UPLOAD_CHUNK, upload["size"] - received)
+            if type(offset) is not int or offset != received or expected <= 0:
+                raise StudioError("Draft upload is out of sequence. Validate again.", 409)
+            if not isinstance(encoded, str) or len(encoded) > 4 * ((UPLOAD_CHUNK + 2) // 3):
+                raise StudioError("Draft upload part is too large or invalid.", 413)
+            try:
+                raw = base64.b64decode(encoded, validate=True)
+            except (ValueError, binascii.Error):
+                raise StudioError("Invalid draft upload encoding.") from None
+            if len(raw) != expected:
+                raise StudioError("Draft upload part has an unexpected length.")
+            upload["data"].extend(raw)
+            return {"received": len(upload["data"])}
+        if action == "upload-finish":
+            if len(upload["data"]) != upload["size"]:
+                raise StudioError("Draft upload is incomplete. Validate again.", 409)
+            del self.uploads[key]
+            try:
+                raw = upload["data"].decode("utf-8", errors="strict")
+            except UnicodeError:
+                raise StudioError("The uploaded draft is not valid UTF-8.") from None
+            # Reuse normal preview, including live identity and baseline checks.
+            return self._dispatch("preview", {**upload["target"], "yaml": raw})
+        raise StudioError("Unknown upload action.", 404)
 
     def _preview(self,target,old,new,kind):
         if digest(old)==digest(new):
@@ -369,6 +432,8 @@ class DashboardManager:
             return self._dispatch(action, request)
 
     def _dispatch(self, action, request):
+        if action in ("upload-start", "upload-part", "upload-finish", "upload-cancel"):
+            return self._upload(action, request)
         if action=="list":
             with self.session_factory() as c: return {"dashboards":c.dashboards()}
         if action=="apply":
