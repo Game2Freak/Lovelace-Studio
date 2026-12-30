@@ -58,8 +58,13 @@ class StudioTest(unittest.TestCase):
             urlopen(self.url+"/")
         self.assertEqual(ctx.exception.code,403)
         app.INGRESS_IP="127.0.0.1"
-        self.assertIn(b"Dashboard manager",urlopen(self.url+"/").read())
-        self.assertIn(b"Configuration discovery",urlopen(self.url+"/").read())
+        self.assertIn(b"Update a dashboard",urlopen(self.url+"/").read())
+        page=urlopen(self.url+"/").read()
+        self.assertIn(b"Configuration discovery",page)
+        self.assertIn(b"Choose updated YAML file",page)
+        self.assertIn(b'id="dm-ack"',page)
+        self.assertNotIn(b'id="dm-confirm"',page)
+        self.assertIn(b'id="dm-diff-panel"',page)
         self.assertEqual(json.loads(urlopen(self.url+"/api/status").read())["entities"],1)
         data=json.dumps({"images":[],"metadata":None}).encode()
         with self.assertRaises(HTTPError) as ctx:

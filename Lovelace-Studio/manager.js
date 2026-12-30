@@ -5,17 +5,28 @@ const $=id=>document.getElementById('dm-'+id);
 const csrf=document.querySelector('meta[name="csrf"]').content;
 const limit=6*1024*1024;
 let dashboards=[], loaded=null, preview=null, busy=false, dirty=false, uncertain=false;
-let original='', cachedLines=[], pendingFrame=null, preparedDownload=null;
-const controls=['refresh','load','download','share','file','draft','preview','apply','cancel','backups','select','yaml','confirm','ack','colour'];
+let original='', source='Current live YAML', cachedLines=[], pendingFrame=null, preparedDownload=null;
+const controls=['refresh','load','download','share','file','draft','preview','apply','cancel','backups','select','yaml','ack','colour','check-editor'];
 const status=(message,error=false)=>{ $('status').textContent=message; $('status').classList.toggle('error',error); };
 const target=()=>({path:loaded.path,dashboard_id:loaded.id,baseline:loaded.baseline});
 function selected(){return dashboards.find(d=>d.path===$('select').value);}
 function updateButtons(){
  for(const id of controls) $(id).disabled=busy;
  $('load').disabled=busy||!selected();
- for(const id of ['download','share','file','draft','preview','backups','yaml','colour']) $(id).disabled=busy||!loaded;
- $('apply').disabled=busy||!preview||$('confirm').value!==preview.path||!$('ack').checked||uncertain;
+ $('file').disabled=busy||!selected();
+ $('backups').disabled=busy||!selected();
+ for(const id of ['download','share','draft','preview','yaml','colour','check-editor']) $(id).disabled=busy||!loaded;
+ const canApply=!!preview&&!!loaded&&preview.path===loaded.path&&!uncertain;
+ $('apply').disabled=busy||!canApply||!$('ack').checked;
+ $('ack').disabled=busy||!canApply;
  $('preview').disabled=$('preview').disabled||uncertain;
+ $('check-editor').disabled=$('check-editor').disabled||uncertain;
+ $('draft-check').hidden=!!preview;
+ $('apply-hint').textContent=busy?'Please wait…':!canApply?'Review the current dashboard first.':$('ack').checked?'Ready. Studio will create a backup before applying.':'Tick the confirmation above to enable the update.';
+}
+function focusStatus(){ $('status').scrollIntoView({block:'nearest',behavior:'smooth'}); }
+function updateDraft(){
+ $('draft-info').textContent='Draft: '+source+' · '+(new Blob([$('yaml').value]).size/1024).toFixed(0)+' KB'+(dirty?' · Not applied':'');
 }
 async function api(action,body={}){
  const r=await fetch('./api/dashboard/'+action,{method:'POST',headers:{'Content-Type':'application/json','X-Studio-CSRF':csrf},cache:'no-store',body:JSON.stringify(body)});
@@ -30,7 +41,7 @@ async function uploadPreview(draft){
  if(!bytes.length||bytes.length>limit)throw Error('Choose or paste non-empty YAML up to 6 MiB.');
  let id=null;
  try{
-  $('preview').textContent='Preparing draft…';
+  $('preview').textContent='Preparing draft…';$('check-editor').textContent='Preparing draft…';
   const upload=await api('upload-start',{...target(),size:bytes.length});
   id=upload.upload_id;
   const chunkSize=upload.chunk_size;
@@ -43,32 +54,34 @@ async function uploadPreview(draft){
    const result=await api('upload-part',{upload_id:id,offset,data:btoa(binary)});
    if(result.received!==offset+part.length)throw Error('Draft upload was not acknowledged. Validate again.');
    const progress='Uploading draft… '+Math.round(result.received/bytes.length*100)+'%';
-   status(progress);$('preview').textContent=progress;
+   status(progress);$('preview').textContent=progress;$('check-editor').textContent=progress;
   }
-  status('Validating and comparing complete YAML…');$('preview').textContent='Validating…';
+  status('Validating and comparing complete YAML…');$('preview').textContent='Validating…';$('check-editor').textContent='Validating…';
   const result=await api('upload-finish',{upload_id:id});
   id=null;
   return result;
  }finally{
-  $('preview').textContent='Validate & compare';
+  $('preview').textContent='Check YAML & compare';$('check-editor').textContent='Check edited YAML';
   if(id)try{await api('upload-cancel',{upload_id:id})}catch{/* Expires automatically. */}
  }
 }
 async function run(fn){
  if(busy)return;
  busy=true;updateButtons();
- try{await fn()}catch(e){status(e.message||'Operation failed.',true)}
+ try{await fn()}catch(e){status(e.message||'Operation failed.',true);focusStatus()}
  finally{busy=false;updateButtons()}
 }
 function clearPreview(){
- preview=null;$('preview-panel').hidden=true;$('confirm').value='';$('ack').checked=false;$('diff').replaceChildren();updateButtons();
+ preview=null;$('preview-panel').hidden=true;$('ack').checked=false;$('diff').replaceChildren();$('diff-panel').open=false;updateButtons();
 }
-function markDirty(){dirty=$('yaml').value!==original;clearPreview();cachedLines=$('yaml').value.split('\n');paint();}
+function markDirty(){
+ dirty=$('yaml').value!==original;source='Edited in Studio';clearPreview();cachedLines=$('yaml').value.split('\n');updateDraft();paint();
+}
 function setYaml(value){
- $('yaml').value=value;cachedLines=value.split('\n');$('yaml').scrollTop=0;$('yaml').scrollLeft=0;dirty=value!==original;clearPreview();paint();
+ $('yaml').value=value;cachedLines=value.split('\n');$('yaml').scrollTop=0;$('yaml').scrollLeft=0;dirty=value!==original;clearPreview();updateDraft();paint();
 }
 function dropLoaded(){
- loaded=null;original='';dirty=false;uncertain=false;clearPreview();$('workspace').hidden=true;$('backup-panel').open=false;$('backup-list').replaceChildren();$('yaml').value='';cachedLines=[];
+ loaded=null;original='';source='Current live YAML';dirty=false;uncertain=false;clearPreview();$('workspace').hidden=true;$('edit-workspace').hidden=true;$('backup-panel').open=false;$('backup-list').replaceChildren();$('yaml').value='';cachedLines=[];
 }
 function confirmDiscard(){
  return !dirty||window.confirm('Discard the unsaved YAML draft? You can download it first.');
@@ -82,19 +95,33 @@ async function refresh(){
    if(dirty)download($('yaml').value,loaded.path+'-unsaved.yaml');
    dropLoaded();
   }
-  $('select').value=preserved?before:(dashboards.find(d=>d.path==='premium-dark')?.path||'');
-  status(dashboards.length?dashboards.length+' storage-mode dashboard(s) found. Choose a dashboard and load its current YAML.':'No manually configured storage dashboards found.');
+  $('select').value=preserved?before:(dashboards.find(d=>d.path==='premium-dark')?.path||(dashboards.length===1?dashboards[0].path:''));
+  status(preview?'Dashboard list refreshed. Review the prepared changes below.':loaded&&dirty?'Dashboard list refreshed. Your draft is retained.':selected()?'Ready. Choose your updated YAML file, or open Advanced to edit the current dashboard.':dashboards.length?'Choose a dashboard to continue.':'No manually configured storage dashboards found.');
  })
+}
+async function readLive(d){
+ status('Reading current '+d.title+' dashboard…');
+ const data=await api('load',{path:d.path,dashboard_id:d.id});
+ if(data.dashboard.path!==d.path||data.dashboard.id!==d.id)throw Error('Dashboard identity changed. Refresh the list and try again.');
+ loaded={...data.dashboard,baseline:data.baseline};original=data.yaml;source='Current live YAML';uncertain=false;setYaml(original);dirty=false;
+ $('baseline').textContent='Current: '+loaded.title+'  ·  /'+loaded.path+'\n'+data.views.length+' views · '+(new Blob([original]).size/1024).toFixed(0)+' KB';
+ $('workspace').hidden=false;$('edit-workspace').hidden=false;$('backup-list').replaceChildren();
+ updateDraft();paint();
 }
 async function loadCurrent(){
  const d=selected();if(!d||!confirmDiscard())return;
  return run(async()=>{
-  status('Reading live dashboard…');const data=await api('load',{path:d.path,dashboard_id:d.id});
-  loaded={...data.dashboard,baseline:data.baseline};original=data.yaml;uncertain=false;setYaml(original);dirty=false;
-  $('baseline').textContent='Loaded: '+loaded.title+'  ·  /'+loaded.path+'\n'+data.views.length+' view(s) · '+(new Blob([original]).size/1024).toFixed(0)+' KB';
-  $('workspace').hidden=false;$('backup-list').replaceChildren();
-  status('Live YAML loaded. Changes will not be saved until you validate, compare and confirm.');
- })
+  clearPreview();await readLive(d);
+  status('Current dashboard loaded. Edit or export it in Advanced, or choose an updated file.');
+ });
+}
+async function checkDraft(){
+ if(uncertain)throw Error('Reload current YAML in Advanced before checking another draft.');
+ if(!loaded)throw Error('Choose a dashboard and load its current YAML first.');
+ const draft=$('yaml').value;
+ if(new Blob([draft]).size>limit)throw Error('YAML exceeds 6 MiB.');
+ clearPreview();status('Checking YAML and comparing with your current dashboard…');
+ showPreview(await uploadPreview(draft));
 }
 function download(text,filename){
  if(preparedDownload)URL.revokeObjectURL(preparedDownload);
@@ -105,36 +132,56 @@ function download(text,filename){
 }
 function showPreview(p){
  clearPreview();
- if(p.no_change){status(p.message);return}
+ if(p.no_change){
+  status('No configuration changes detected. Your dashboard is already up to date; nothing to apply.');
+  focusStatus();return;
+ }
+ if(!loaded||p.path!==loaded.path)throw Error('Preview does not match the selected dashboard. Reload and try again.');
  preview=p;$('preview-panel').hidden=false;
- const oldPaths=new Set(p.current_views.map(v=>v.path)),newPaths=new Set(p.proposed_views.map(v=>v.path));
- const removed=p.current_views.filter(v=>!newPaths.has(v.path)).map(v=>v.path);
- const added=p.proposed_views.filter(v=>!oldPaths.has(v.path)).map(v=>v.path);
- $('preview-summary').textContent=(p.operation==='rollback'?'Restore backup':'Apply update')+' · '+p.title+'\nDashboard: /'+p.path+'\nViews: '+p.current_views.length+' → '+p.proposed_views.length+' · YAML lines: '+p.current_lines+' → '+p.proposed_lines+(added.length?'\nAdded paths: '+added.join(', '):'')+(removed.length?'\nRemoved paths: '+removed.join(', '):'');
+ const restore=p.operation==='rollback', c=p.changes;
+ const heading=(restore?'Restore backup to ':'Update ')+p.title+'  ·  /'+p.path;
+ const lines=[heading,'YAML check passed','Views: '+p.current_views.length+' → '+p.proposed_views.length];
+ function names(items){return items.map(v=>v.title+' ('+v.path+')').join(', ');}
+ if(c){
+  lines.push(c.changed_count+' changed · '+c.added_count+' added · '+c.removed_count+' removed · '+c.unchanged_count+' unchanged');
+  if(c.changed_count)lines.push('Changed views: '+names(c.changed)+(c.changed_count>c.changed.length?' …':''));
+  if(c.added_count)lines.push('Added views: '+names(c.added)+(c.added_count>c.added.length?' …':''));
+  if(c.removed_count)lines.push('Removed views: '+names(c.removed)+(c.removed_count>c.removed.length?' …':''));
+  if(c.root_count)lines.push('Dashboard-wide settings changed: '+c.root_keys.join(', ')+(c.root_count>c.root_keys.length?' …':''));
+  if(c.reordered)lines.push('View order changed.');
+ }
+ $('preview-summary').textContent=lines.join('\n');
+ $('removed-note').hidden=!(c&&c.removed_count);
+ $('removed-note').textContent=c&&c.removed_count?'Warning: '+c.removed_count+' existing view(s) will be removed from '+p.title+'. Check that this is intentional.':'';
  $('diff-note').hidden=!p.truncated;
  const frag=document.createDocumentFragment();
  for(const line of p.diff.split('\n')){
   const span=document.createElement('span');span.className=line.startsWith('+')?'diff-plus':line.startsWith('-')?'diff-minus':line.startsWith('@@')?'diff-hunk':'';
   span.textContent=line;frag.append(span,document.createTextNode('\n'));
  }
- $('diff').replaceChildren(frag);$('apply').textContent=p.operation==='rollback'?'Restore selected backup':'Apply update';updateButtons();
- status('YAML parsed and basic dashboard validation passed. Review the diff; no changes have been made.');$('preview-panel').scrollIntoView({block:'start',behavior:'smooth'});
+ $('diff').replaceChildren(frag);
+ $('ack-label').textContent='I have reviewed the changes and want to '+(restore?'restore this backup to ':'replace the configuration of ')+p.title+'.';
+ $('apply').textContent=restore?'Back up & restore to '+p.title:'Back up & apply to '+p.title;
+ updateButtons();
+ status('YAML check passed. Review the changes below. Nothing has been applied.');
+ $('preview-panel').scrollIntoView({block:'start',behavior:'smooth'});
 }
 async function backups(){
- if(!loaded)return;
+ if(!loaded){const d=selected();if(!d)return;await readLive(d);}
  const r=await api('backups',target());$('backup-list').replaceChildren();
- if(!r.backups.length){$('backup-list').textContent='No backups yet.';return;}
+ if(!r.backups.length){$('backup-list').textContent='No backups yet.';status('No backups yet for '+loaded.title+'. Studio creates one before every confirmed update.');return;}
  for(const b of r.backups){
   const box=document.createElement('div');box.className='dm-backup';
   const title=document.createElement('strong');let when=new Date(b.created_at);title.textContent=(Number.isNaN(when.valueOf())?b.created_at:when.toLocaleString())+' · '+b.views+' views';
   const p=document.createElement('p');p.className='muted';p.textContent='Before '+b.reason+' · '+b.id;
   const actions=document.createElement('div');actions.className='actions';
   const button=(label,callback,extra='')=>{const el=document.createElement('button');el.className='secondary '+extra;el.type='button';el.textContent=label;el.onclick=()=>run(callback);actions.append(el)};
-  button('Download',async()=>{const x=await api('backup-download',{...target(),backup_id:b.id});download(x.yaml,x.filename);status('Backup exported.')});
-  button('Preview restore',async()=>{if(!confirmDiscard())return;const x=await api('restore-preview',{...target(),backup_id:b.id});showPreview(x);});
+  button('Download',async()=>{const x=await api('backup-download',{...target(),backup_id:b.id});download(x.yaml,x.filename);status('Backup exported. Use the download link if needed.');focusStatus()});
+  button('Preview restore',async()=>{if(uncertain)throw Error('Reload current YAML before restoring a backup.');if(!confirmDiscard())return;clearPreview();const x=await api('restore-preview',{...target(),backup_id:b.id});source='Current live YAML';setYaml(original);showPreview(x);});
   button('Delete',async()=>{if(!window.confirm('Permanently delete this backup? Download it first if you may need it.'))return;await api('backup-delete',{...target(),backup_id:b.id,confirmed:true,confirm:b.id});await backups();status('Backup deleted.')},'dm-danger');
   box.append(title,p,actions);$('backup-list').append(box);
  }
+ status(r.backups.length+' backup(s) available for '+loaded.title+'.');
 }
 function paint(){
  if(pendingFrame!==null)return;
@@ -161,19 +208,54 @@ function paint(){
  });
 }
 $('refresh').onclick=refresh;$('load').onclick=loadCurrent;
-$('select').onchange=()=>{if(loaded&&$('select').value!==loaded.path){if(!confirmDiscard()){$('select').value=loaded.path;return}dropLoaded();}updateButtons()};
+$('select').onchange=()=>{
+ if(loaded&&$('select').value!==loaded.path){if(!confirmDiscard()){$('select').value=loaded.path;return}dropLoaded();}
+ $('backup-list').replaceChildren();status(selected()?'Ready. Choose the updated YAML file for '+selected().title+'.':'Choose a dashboard to continue.');updateButtons();
+};
 $('yaml').addEventListener('input',markDirty);$('yaml').addEventListener('scroll',paint);$('colour').onchange=paint;window.addEventListener('resize',paint);
-$('file').onchange=()=>run(async()=>{const file=$('file').files?.[0];$('file').value='';if(!file)return;if(!confirmDiscard())return;if(file.size>limit)throw Error('YAML file exceeds 6 MiB.');let raw;try{raw=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer())}catch{throw Error('The file is not valid UTF-8 YAML.')};setYaml(raw);status('Imported '+file.name+' as a draft. Validate & compare before applying.')});
-$('download').onclick=()=>{if(loaded) download(original,loaded.path+'-live.yaml')};$('draft').onclick=()=>{if(loaded)download($('yaml').value,loaded.path+'-edited.yaml')};
-$('share').onclick=()=>run(async()=>{if(!window.confirm('Save an unredacted copy of the current live dashboard to your shared folder?'))return;const r=await api('share',target());status('Saved privately on your local share:\n'+r.path+'\nOpen it in Nextpad++ or Files.')});
-$('preview').onclick=()=>run(async()=>{if(uncertain)throw Error('Reload before applying another update.');const draft=$('yaml').value;if(new Blob([draft]).size>limit)throw Error('YAML exceeds 6 MiB.');clearPreview();status('Validating and comparing…');showPreview(await uploadPreview(draft));});
-$('confirm').oninput=updateButtons;$('ack').onchange=updateButtons;$('cancel').onclick=()=>{clearPreview();status('Preview cancelled. No dashboard changes.')};
-$('apply').onclick=()=>run(async()=>{
- if(!preview||!$('ack').checked||$('confirm').value!==preview.path)return;
- const p=preview;clearPreview();status('Saving a backup and applying the confirmed change…');
- try{const r=await api('apply',{preview_id:p.preview_id,confirm:p.path,confirmed:true});dirty=false;uncertain=false;status(r.message+'\nBackup: '+r.backup_id+'\nReload the current dashboard to continue.');dropLoaded();$('select').value=p.path;}
- catch(e){uncertain=true;status(e.message+'\nReload current YAML before attempting another update or restore.',true);}
+$('advanced').addEventListener('toggle',()=>{if($('advanced').open)paint()});
+$('file').onchange=()=>run(async()=>{
+ const file=$('file').files?.[0];$('file').value='';if(!file)return;
+ const d=selected();if(!d)throw Error('Choose a dashboard first.');if(!confirmDiscard())return;
+ clearPreview();
+ if(!/\.ya?ml$/i.test(file.name))throw Error('Choose a complete .yaml or .yml file, not a ZIP or another file type.');
+ if(!file.size||file.size>limit)throw Error('Choose a non-empty YAML file up to 6 MiB.');
+ let raw;try{raw=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer())}catch{throw Error('The file is not valid UTF-8 YAML.')}
+ // Every new file is compared with a freshly loaded live baseline.
+ await readLive(d);
+ source=file.name;setYaml(raw);$('advanced').open=false;$('backup-panel').open=false;
+ status('Selected '+file.name+'. Checking it against '+d.title+'…');
+ await checkDraft();
 });
-$('backups').onclick=()=>run(backups);$('backup-panel').addEventListener('toggle',()=>{if($('backup-panel').open&&loaded&&!busy)run(backups);});
+$('download').onclick=()=>{if(loaded){download(original,loaded.path+'-live.yaml');status('Current YAML prepared. Use the download link if your iPhone did not save it.');focusStatus()}};
+$('draft').onclick=()=>{if(loaded){download($('yaml').value,loaded.path+'-edited.yaml');status('Draft YAML prepared. Use the download link if your iPhone did not save it.');focusStatus()}};
+$('share').onclick=()=>run(async()=>{if(!window.confirm('Save an unredacted copy of the current live dashboard to your shared folder?'))return;const r=await api('share',target());status('Saved privately on your local share:\n'+r.path+'\nOpen it in Nextpad++ or Files.');focusStatus()});
+$('preview').onclick=()=>run(checkDraft);$('check-editor').onclick=()=>run(checkDraft);
+$('ack').onchange=updateButtons;
+$('cancel').onclick=()=>{clearPreview();status('Preview cancelled. Your draft is retained; no dashboard changes.');focusStatus()};
+$('apply').onclick=()=>run(async()=>{
+ if(!preview||!loaded||preview.path!==loaded.path||!$('ack').checked||uncertain)return;
+ const p=preview,d=selected();
+ if(!d||d.path!==p.path||d.id!==loaded.id)throw Error('Dashboard selection changed. Review again.');
+ $('apply').textContent='Creating backup & applying…';status('Saving a backup and applying the confirmed change…');
+ let result;
+ try{
+  result=await api('apply',{preview_id:p.preview_id,confirm:p.path,confirmed:true});
+ }catch(e){
+  uncertain=true;clearPreview();status(e.message+'\nReload current YAML in Advanced before trying again. Your draft is retained.',true);focusStatus();return;
+ }
+ // A verified save succeeded. A subsequent UI refresh failure must not imply the save failed.
+ dirty=false;clearPreview();
+ try{
+  await readLive(d);
+  status('Success: '+p.title+' was '+(p.operation==='rollback'?'restored':'updated')+' and verified. Backup created: '+result.backup_id+'\nRefresh your dashboard in Home Assistant to check the cards.');
+ }catch(e){
+  dropLoaded();$('select').value=p.path;
+  status('Success: '+p.title+' was saved and verified. Backup created: '+result.backup_id+'\nCould not reload the editor. Open the dashboard in Home Assistant to check it.');
+ }
+ focusStatus();
+});
+$('backups').onclick=()=>run(backups);
+$('backup-panel').addEventListener('toggle',()=>{if($('backup-panel').open&&selected()&&!busy)run(backups);});
 updateButtons();refresh();
 })();

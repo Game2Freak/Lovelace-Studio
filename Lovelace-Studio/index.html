@@ -5,45 +5,91 @@
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,sans-serif}main{max-width:1000px;margin:auto;padding:24px 15px 56px}h1{font-size:clamp(25px,5vw,36px);margin:0}h2{font-size:20px;margin:0 0 8px}p{margin:8px 0;color:var(--muted)}header{display:flex;justify-content:space-between;align-items:center;margin-bottom:22px;gap:12px}.pill{border:1px solid #466884;color:var(--accent);border-radius:999px;padding:5px 10px;white-space:nowrap;font-weight:650;font-size:12px}.card{border:1px solid var(--border);border-radius:18px;background:var(--card);padding:18px;margin:14px 0}.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.stat{background:#152030;padding:12px;border-radius:12px}.stat b{font-size:clamp(19px,4vw,27px);display:block;color:var(--text)}.muted{color:var(--muted);font-size:13px}.actions{display:flex;flex-wrap:wrap;gap:9px;margin-top:12px}button,.btn{display:inline-flex;align-items:center;justify-content:center;font:inherit;font-weight:650;background:var(--accent);color:#132139;padding:12px 15px;border:0;border-radius:11px;text-decoration:none;cursor:pointer;min-height:44px}button.secondary,.btn.secondary{background:#29394f;color:var(--text);border:1px solid var(--border)}button:disabled{opacity:.55;cursor:not-allowed}input[type=file]{width:100%;padding:12px;background:#152030;border-radius:12px;border:1px dashed var(--border)}textarea{width:100%;min-height:98px;background:#101723;border:1px solid var(--border);border-radius:10px;color:var(--text);padding:12px;font:13px/1.45 monospace}details{margin:12px 0}summary{cursor:pointer;color:var(--accent);font-weight:600}pre{font-size:12px;white-space:pre-wrap;word-break:break-word;background:#101723;border-radius:10px;padding:12px}.gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:11px;margin-top:14px}.pic{min-width:0;background:#111927;padding:8px;border-radius:10px}.pic img{width:100%;height:145px;object-fit:contain;background:#0b1019;border-radius:7px}.pic p{overflow-wrap:anywhere;font-size:12px}.pic button{width:100%;padding:7px;min-height:36px}.notice{border-left:3px solid #dfb976;padding:8px 12px;background:#2a2d34;color:#f6dba6;border-radius:6px;margin:12px 0}.status{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;color:var(--green);margin-top:12px}.error{color:#ffaaa3}.pages{display:flex;flex-wrap:wrap;gap:7px}.tag{background:#29394f;padding:5px 9px;border-radius:8px;color:var(--muted);font-size:12px}a{color:var(--accent)}@media(max-width:550px){main{padding-top:15px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.actions>*{flex:1 0 100%}.card{padding:15px}}
 
 [hidden]{display:none!important}#dashboard-manager label{display:block;margin:12px 0 6px}#dashboard-manager input[type=text],#dashboard-manager select{width:100%;font:16px/1.4 system-ui;background:#101723;color:var(--text);border:1px solid var(--border);border-radius:10px;padding:12px;min-height:44px}.dm-meta{border:1px solid var(--border);background:#152030;border-radius:10px;padding:10px;margin-top:12px;white-space:pre-wrap;overflow-wrap:anywhere}.dm-editor{position:relative;margin:8px 0;isolation:isolate}.dm-editor textarea,.dm-highlight{font:16px/23px ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre!important;tab-size:2;letter-spacing:0;margin:0;padding:12px;border:1px solid var(--border);border-radius:10px;word-break:normal;overflow-wrap:normal}.dm-editor textarea{position:relative;display:block;min-height:276px;height:300px;resize:vertical;overflow:auto;color:var(--text);background:#101723;z-index:1;caret-color:var(--accent)}.dm-highlight{display:none;position:absolute;inset:0;overflow:hidden;pointer-events:none;background:#101723;z-index:0;color:var(--text)}.dm-highlight code{display:block;font:inherit;transform-origin:top left}.dm-editor.coloured textarea{background:transparent;color:transparent;-webkit-text-fill-color:transparent}.dm-editor.coloured textarea::selection{background:rgba(150,180,255,.28)}.dm-editor.coloured .dm-highlight{display:block}.yaml-key{color:#d5c58a}.yaml-value{color:#80d4b4}.yaml-comment{color:#97a2b4}.yaml-punct{color:#abc9ff}.dm-switch{display:flex!important;align-items:center;gap:10px;min-height:36px}.dm-switch input{width:18px;height:18px;flex:none}.dm-diff{max-height:430px;overflow:auto;white-space:pre;word-break:normal;font:13px/1.5 ui-monospace,monospace}.diff-plus{color:#8dd6b4}.diff-minus{color:#ffaaa3}.diff-hunk{color:#abc9ff}.dm-backup{padding:12px;margin-top:8px;border:1px solid var(--border);border-radius:10px}.dm-backup p{overflow-wrap:anywhere}.dm-backup .actions button{font-size:14px}.dm-danger{color:#ffaaa3!important}#dm-preview-panel{margin-top:18px;border-top:1px solid var(--border);padding-top:16px}#dm-preview-panel h3{margin:0}
+
+#dashboard-manager .dm-step{border-top:1px solid var(--border);padding-top:14px;margin-top:16px}
+#dashboard-manager .dm-step-title{font-size:16px;font-weight:700;color:var(--text);margin:0 0 8px}
+#dashboard-manager .dm-step-title .step-number{display:inline-grid;place-items:center;min-width:25px;height:25px;border-radius:50%;background:#344761;color:var(--accent);font-size:13px;margin-right:8px}
+#dashboard-manager .dm-target-row{display:flex;gap:8px;align-items:stretch}
+#dashboard-manager .dm-target-row select{min-width:0;flex:1}
+#dashboard-manager .dm-target-row button{flex:none;padding:10px 12px}
+#dashboard-manager .dm-file-label{font-size:13px;color:var(--muted);margin:0 0 6px}
+#dashboard-manager .dm-draft-meta{font-size:13px;color:var(--muted);overflow-wrap:anywhere;margin:6px 0}
+#dashboard-manager .dm-status-area{min-height:24px;padding:8px 10px;background:#152030;border-radius:10px}
+#dashboard-manager .dm-review{border:1px solid #45617d;border-radius:14px;background:#152030;padding:14px;margin-top:16px}
+#dashboard-manager .dm-review h3{font-size:17px;margin:0 0 8px}
+#dashboard-manager .dm-review .dm-meta{margin-top:6px;border:none;background:#101723}
+#dashboard-manager .dm-review .dm-switch{align-items:flex-start;padding:10px;background:#1b293b;border:1px solid var(--border);border-radius:10px}
+#dashboard-manager .dm-review .dm-switch input{margin-top:3px}
+#dashboard-manager .dm-review .dm-switch span{flex:1}
+#dashboard-manager .dm-review .dm-switch input:disabled{opacity:.7}
+#dashboard-manager .dm-review #dm-apply{background:#80d4b4;color:#10251e;flex:1;overflow-wrap:anywhere}
+#dashboard-manager .dm-review #dm-apply:disabled{background:#78958b;color:#10251e}
+#dashboard-manager .dm-utility{border-top:1px solid var(--border);padding-top:12px;margin-top:16px}
+#dashboard-manager .dm-utility summary{min-height:32px}
+#dashboard-manager #dm-diff{margin:8px 0 0}
+#dashboard-manager #dm-draft-check{margin-top:7px}
+@media(max-width:550px){#dashboard-manager .dm-review{padding:12px}#dashboard-manager .dm-target-row button{font-size:13px}#dashboard-manager .dm-review .actions>*{flex:1 0 100%}}
 </style></head>
 <body><main>
-<header><div><h1>Lovelace Studio</h1><p>Dashboard management &amp; visual discovery</p></div><span class="pill">0.3.1 BETA</span></header>
+<header><div><h1>Lovelace Studio</h1><p>Dashboard management &amp; visual discovery</p></div><span class="pill">0.3.2 BETA</span></header>
 <section class="card" id="dashboard-manager">
-  <h2>Dashboard manager</h2>
-  <p>Download the current live YAML, edit or import a complete dashboard, compare, and explicitly apply. Works with manually configured storage dashboards only.</p>
-  <div class="notice">Private configuration — only import YAML you trust. The add-on does not render imported cards or run their code. Applying changes replaces the selected dashboard, not your automations or scripts.</div>
-  <label for="dm-select">Dashboard</label>
-  <select id="dm-select" aria-label="Dashboard"><option value="">Choose a dashboard</option></select>
-  <div class="actions"><button id="dm-refresh" class="secondary" type="button">Refresh list</button><button id="dm-load" type="button" disabled>Load current YAML</button></div>
-  <p class="status" id="dm-status" role="status" aria-live="polite"></p>
+  <h2>Update a dashboard</h2>
+  <p>Choose your dashboard and a new YAML file. Studio checks the differences, then creates a backup before applying your approved update.</p>
+  <div class="dm-step">
+    <label for="dm-select" class="dm-step-title"><span class="step-number">1</span>Choose dashboard</label>
+    <div class="dm-target-row">
+      <select id="dm-select" aria-label="Dashboard"><option value="">Choose a dashboard</option></select>
+      <button id="dm-refresh" class="secondary" type="button">Refresh</button>
+    </div>
+  </div>
+  <div class="dm-step">
+    <h3 class="dm-step-title"><span class="step-number">2</span>Choose updated YAML file</h3>
+    <label class="dm-file-label" for="dm-file">Select the complete .yaml or .yml file from Files. Studio loads the live dashboard and checks your file automatically.</label>
+    <input id="dm-file" type="file" accept=".yaml,.yml,text/yaml,application/yaml,text/plain" disabled>
+    <p class="status dm-status-area" id="dm-status" role="status" aria-live="polite">Finding your dashboards…</p>
+    <div id="dm-download-link" class="actions" aria-live="polite"></div>
+  </div>
   <div id="dm-workspace" hidden>
     <div class="dm-meta" id="dm-baseline"></div>
-    <div class="actions"><button id="dm-download" class="secondary" type="button">Download current YAML</button><button id="dm-share" class="secondary" type="button">Save current YAML to /share</button></div>
-    <div id="dm-download-link" class="actions" aria-live="polite"></div>
-    <p class="muted">Save to /share for editing in Nextpad++ over your existing trusted Samba connection. After editing, choose the file below. No shared file is watched or automatically applied.</p>
-    <label for="dm-file">Import YAML from Files</label><input id="dm-file" type="file" accept=".yaml,.yml,text/yaml,application/yaml,text/plain">
-    <label for="dm-yaml">Raw dashboard YAML</label>
-    <div class="dm-editor" id="dm-editor">
-      <pre class="dm-highlight" id="dm-highlight" aria-hidden="true"><code id="dm-highlight-code"></code></pre>
-      <textarea id="dm-yaml" aria-label="Raw dashboard YAML" spellcheck="false" autocapitalize="off" autocorrect="off" wrap="off" rows="12"></textarea>
-    </div>
-    <label class="dm-switch"><input id="dm-colour" type="checkbox"> Basic syntax colours (optional)</label>
-    <div class="actions"><button id="dm-draft" class="secondary" type="button">Download edited YAML</button><button id="dm-preview" type="button">Validate &amp; compare</button></div>
-    <div id="dm-preview-panel" hidden>
-      <h3>Review proposed changes</h3>
+    <p id="dm-draft-info" class="dm-draft-meta"></p>
+    <div class="actions" id="dm-draft-check"><button id="dm-preview" type="button">Check YAML &amp; compare</button></div>
+    <div id="dm-preview-panel" class="dm-review" hidden>
+      <h3 class="dm-step-title"><span class="step-number">3</span>Review &amp; apply</h3>
       <div class="dm-meta" id="dm-preview-summary"></div>
-      <p id="dm-diff-note" class="notice" hidden>Diff is truncated. Review the full edited YAML before deciding whether to apply.</p>
-      <pre id="dm-diff" class="dm-diff" tabindex="0"></pre>
-      <p class="muted">A backup of the live dashboard is written before saving. External edits made after preview are checked again; avoid editing the same dashboard in another tab while applying.</p>
-      <label for="dm-confirm">Type the exact dashboard URL path shown above</label><input type="text" id="dm-confirm" autocapitalize="off" autocomplete="off" spellcheck="false">
-      <label class="dm-switch"><input type="checkbox" id="dm-ack"> I have reviewed the proposed replacement and want to apply it.</label>
-      <div class="actions"><button id="dm-apply" disabled type="button">Apply update</button><button id="dm-cancel" class="secondary" type="button">Cancel preview</button></div>
+      <p id="dm-removed-note" class="notice" hidden></p>
+      <p id="dm-diff-note" class="notice" hidden>The detailed YAML comparison is truncated. Download and review the complete draft before deciding whether to apply.</p>
+      <details id="dm-diff-panel">
+        <summary>View detailed YAML changes</summary>
+        <p class="muted">Red lines are removed; green lines are added.</p>
+        <pre id="dm-diff" class="dm-diff" tabindex="0"></pre>
+      </details>
+      <p class="muted">This replaces the selected dashboard, including any manual edits shown above. It does not change automations or scripts. A private backup is created first. Avoid editing the same dashboard in another tab.</p>
+      <label class="dm-switch"><input type="checkbox" id="dm-ack"><span id="dm-ack-label">I have reviewed the replacement and want to apply it.</span></label>
+      <p class="muted" id="dm-apply-hint">Tick the confirmation above to enable the update.</p>
+      <div class="actions"><button id="dm-apply" disabled type="button">Back up &amp; apply</button><button id="dm-cancel" class="secondary" type="button">Cancel preview</button></div>
     </div>
-    <details id="dm-backup-panel"><summary>Dashboard backups &amp; rollback</summary>
-      <p>Private snapshots are created before each save or rollback. Select a backup to download or preview a restore.</p>
-      <div class="actions"><button id="dm-backups" class="secondary" type="button">Refresh backups</button></div><div id="dm-backup-list"></div>
-    </details>
   </div>
+  <details id="dm-advanced" class="dm-utility">
+    <summary>Advanced — edit or export YAML</summary>
+    <p class="muted">For manual edits or exports, load the current live dashboard. Import trusted YAML only; Studio validates structure but does not render cards or run their code.</p>
+    <button id="dm-load" type="button" disabled>Load current YAML</button>
+    <div id="dm-edit-workspace" hidden>
+      <div class="actions"><button id="dm-download" class="secondary" type="button">Download current YAML</button><button id="dm-share" class="secondary" type="button">Save current YAML to /share</button></div>
+      <p class="muted">Use /share with Nextpad++ over Samba. No shared file is automatically applied.</p>
+      <label for="dm-yaml">Raw dashboard YAML</label>
+      <div class="dm-editor" id="dm-editor">
+        <pre class="dm-highlight" id="dm-highlight" aria-hidden="true"><code id="dm-highlight-code"></code></pre>
+        <textarea id="dm-yaml" aria-label="Raw dashboard YAML" spellcheck="false" autocapitalize="off" autocorrect="off" wrap="off" rows="12"></textarea>
+      </div>
+      <label class="dm-switch"><input id="dm-colour" type="checkbox"> Basic syntax colours (optional)</label>
+      <div class="actions"><button id="dm-draft" class="secondary" type="button">Download edited YAML</button><button id="dm-check-editor" type="button">Check edited YAML</button></div>
+    </div>
+  </details>
+  <details id="dm-backup-panel" class="dm-utility">
+    <summary>Backups &amp; restore</summary>
+    <p class="muted">Choose a dashboard above to see its private backups. Restoring a backup also creates a new backup first.</p>
+    <div class="actions"><button id="dm-backups" class="secondary" type="button">Show backups</button></div><div id="dm-backup-list"></div>
+  </details>
 </section>
 <section class="card"><h2>Configuration discovery</h2><p id="ha-version">Scanning Home Assistant…</p><div class="stats">
 <div class="stat"><b id="entities">—</b><span class="muted">Entities</span></div><div class="stat"><b id="devices">—</b><span class="muted">Devices</span></div><div class="stat"><b id="areas">—</b><span class="muted">Areas</span></div><div class="stat"><b id="pages">—</b><span class="muted">Dashboard views</span></div></div>

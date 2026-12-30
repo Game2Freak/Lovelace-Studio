@@ -1,3 +1,10 @@
+# 0.3.2 Beta — guided dashboard updates
+- Replace the technical update workflow with three guided steps: choose dashboard, choose YAML file, review and apply. Automatically load the latest live baseline and validate the imported file.
+- Remove manual URL-path typing; require explicit acknowledgement and a named dashboard apply/restore button. Keep the server's exact target confirmation, preview binding, stale revision checks, backup and read-back.
+- Show changed/added/removed/unchanged views, dashboard-wide settings and view reordering; warn about removed views and collapse the detailed YAML diff.
+- Keep the YAML editor, downloads, Samba export and backups under clearly labelled expandable sections. Retain drafts on validation errors or cancelled previews; reload the editor after a verified update.
+- Add change-summary and guided workflow regressions. No new permissions, dependencies or changes to the stable channel.
+
 # 0.3.1 Beta — large dashboard uploads
 - Send edited YAML as separate bounded 48 KiB byte parts for validation, avoiding single large JSON requests through Home Assistant ingress/reverse proxies (HTTP 413).
 - Show upload progress and distinguish gateway request-size errors; retain the full draft after a failed upload.

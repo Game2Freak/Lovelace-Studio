@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 import yaml
 from dashboard_manager import DashboardManager, StudioError
 
-VERSION = "0.3.1"
+VERSION = "0.3.2"
 ROOT = Path("/homeassistant")
 SHARE = Path("/share")
 MANAGER = DashboardManager(Path("/data/lovelace-studio-backups"), SHARE)

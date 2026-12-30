@@ -80,6 +80,26 @@ class ManagerTests(unittest.TestCase):
             self.m.dispatch("backup-delete",{**req,"backup_id":ident})
         self.m.dispatch("backup-delete",{**req,"backup_id":ident,"confirm":ident,"confirmed":True})
         self.assertEqual(len(self.m.dispatch("backups",req)["backups"]),1)
+    def test_readable_view_change_summary(self):
+        original={"views":[{"path":"a","title":"A","cards":[]},{"path":"b","title":"B"},
+                           {"path":"c","title":"C"},{"path":"removed","title":"Removed"}],
+                  "button_card_templates":{"x":{"name":"old"}}}
+        new={"views":[{"path":"c","title":"C"},{"path":"a","title":"A","cards":[{"type":"markdown"}]},
+                     {"path":"b","title":"B"},{"path":"added","title":"Added"}],
+             "button_card_templates":{"x":{"name":"new"}}}
+        c=dm.diff_preview(original,new)["changes"]
+        self.assertEqual((c["added_count"],c["removed_count"],c["changed_count"],c["unchanged_count"]),(1,1,1,2))
+        self.assertEqual(c["changed"][0]["path"],"a")
+        self.assertEqual(c["removed"][0]["path"],"removed")
+        self.assertEqual(c["root_keys"],["button_card_templates"])
+        self.assertTrue(c["reordered"])
+    def test_pathless_view_summary_and_root_changes(self):
+        old={"views":[{"title":"No explicit path"}],"title":"Old"}
+        new={"views":[{"title":"No explicit path"}],"title":"New"}
+        c=dm.view_changes(old,new)
+        self.assertEqual(c["unchanged_count"],1)
+        self.assertEqual(c["root_count"],1)
+        self.assertFalse(c["reordered"])
     def test_no_change(self):
         self.assertTrue(self.preview(OLD)["no_change"]);self.assertEqual(self.core.saves,[])
     def test_stale_before_preview(self):

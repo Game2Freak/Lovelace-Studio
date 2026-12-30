@@ -187,6 +187,26 @@ def summary(config):
             for i, v in enumerate(config["views"])]
 
 
+def view_changes(old, new):
+    """High-level change summary for review; compare actual configuration, not formatting."""
+    def indexed(config):
+        return {("path", v["path"]) if "path" in v else ("index", i):
+                (v, label) for i, (v, label) in enumerate(zip(config["views"], summary(config)))}
+    a, b = indexed(old), indexed(new)
+    added = [b[k][1] for k in b if k not in a]
+    removed = [a[k][1] for k in a if k not in b]
+    changed = [b[k][1] for k in b if k in a and digest(a[k][0]) != digest(b[k][0])]
+    root = sorted(k for k in (old.keys() | new.keys()) - {"views"}
+                  if k not in old or k not in new or digest(old[k]) != digest(new[k]))
+    # Reordering only matters for the views present on both sides.
+    reordered = [k for k in a if k in b] != [k for k in b if k in a]
+    return {"added_count": len(added), "removed_count": len(removed),
+            "changed_count": len(changed), "unchanged_count": len(b)-len(added)-len(changed),
+            "added": added[:50], "removed": removed[:50], "changed": changed[:50],
+            "root_count": len(root), "root_keys": [k[:150] for k in root[:50]],
+            "reordered": reordered}
+
+
 def diff_preview(old, new):
     # Canonical formatting of both sides avoids formatting-only changes.
     a, b = as_yaml(old).splitlines(), as_yaml(new).splitlines()
@@ -199,7 +219,7 @@ def diff_preview(old, new):
         truncated = True
         out = out[:160_000]
     return {"diff": out, "truncated": truncated, "current_lines":len(a), "proposed_lines":len(b),
-            "current_views":summary(old), "proposed_views":summary(new)}
+            "current_views":summary(old), "proposed_views":summary(new), "changes":view_changes(old,new)}
 
 
 class CoreSession:

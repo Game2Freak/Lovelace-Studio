@@ -1,6 +1,6 @@
-# Lovelace Studio Beta — 0.3.1
+# Lovelace Studio Beta — 0.3.2
 
-Manage existing storage-mode Lovelace dashboards from Home Assistant's admin-only Ingress interface on iPhone or desktop. Load the live raw YAML, download it, save a local copy for Nextpad++, upload or edit YAML, validate, compare, and confirm an update. Backups are written before every confirmed save, with preview-based rollback.
+Manage existing storage-mode Lovelace dashboards from Home Assistant's admin-only Ingress interface on iPhone or desktop. Choose the dashboard, select a new YAML file, review the automatic comparison, then confirm the named update. The Advanced section retains raw editing, downloads and Nextpad++ export. Backups are written before every confirmed save, with preview-based rollback.
 
 Large YAML drafts are uploaded in small parts to avoid gateway request-size limits. Validation still runs on the complete draft before confirmation.
 
