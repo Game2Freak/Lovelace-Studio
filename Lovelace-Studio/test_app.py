@@ -4,6 +4,8 @@ from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 from http.server import ThreadingHTTPServer
 import app, capture, yaml
+from unittest.mock import patch
+from test_dashboard_manager import FakeCore, TARGET
 
 class StudioTest(unittest.TestCase):
     def setUp(self):
@@ -56,7 +58,8 @@ class StudioTest(unittest.TestCase):
             urlopen(self.url+"/")
         self.assertEqual(ctx.exception.code,403)
         app.INGRESS_IP="127.0.0.1"
-        self.assertIn(b"Visual discovery",urlopen(self.url+"/").read())
+        self.assertIn(b"Dashboard manager",urlopen(self.url+"/").read())
+        self.assertIn(b"Configuration discovery",urlopen(self.url+"/").read())
         self.assertEqual(json.loads(urlopen(self.url+"/api/status").read())["entities"],1)
         data=json.dumps({"images":[],"metadata":None}).encode()
         with self.assertRaises(HTTPError) as ctx:
@@ -88,10 +91,36 @@ class StudioTest(unittest.TestCase):
                      headers={"Content-Type":"application/json","X-Studio-CSRF":app.CSRF,"Transfer-Encoding":"chunked"})
         with conn.getresponse() as response:self.assertEqual(response.status,400)
         conn.close()
+    def test_dashboard_http_guard(self):
+        app.INGRESS_IP="127.0.0.1"
+        import dashboard_manager as dm
+        core=FakeCore()
+        manager=dm.DashboardManager(Path(self.tmp.name)/"backups",app.SHARE,lambda:core)
+        def post(action, data, csrf=True):
+            headers={"Content-Type":"application/json"}
+            if csrf:headers["X-Studio-CSRF"]=app.CSRF
+            with urlopen(Request(self.url+"/api/dashboard/"+action,data=json.dumps(data).encode(),headers=headers)) as resp:
+                return json.loads(resp.read())
+        with patch.object(app,"MANAGER",manager):
+            with self.assertRaises(HTTPError) as err:post("list",{},False)
+            self.assertEqual(err.exception.code,403)
+            self.assertEqual(len(post("list",{})["dashboards"]),2)
+            target={"path":TARGET["path"],"dashboard_id":TARGET["id"]}
+            loaded=post("load",target)
+            draft=loaded["yaml"].replace("Original","Edited")
+            preview=post("preview",{**target,"baseline":loaded["baseline"],"yaml":draft})
+            self.assertEqual(core.saves,[])
+            with self.assertRaises(HTTPError) as err:post("apply",{"preview_id":preview["preview_id"],"confirm":TARGET["path"],"confirmed":False})
+            self.assertEqual(err.exception.code,400)
+            result=post("apply",{"preview_id":preview["preview_id"],"confirm":TARGET["path"],"confirmed":True})
+            self.assertIn("backup_id",result)
+            self.assertEqual(len(core.saves),1)
     def test_config(self):
         d=yaml.safe_load(Path("config.yaml").read_text())
         self.assertTrue(d["map"][0]["read_only"])
-        self.assertFalse(d.get("homeassistant_api",False))
+        self.assertTrue(d.get("homeassistant_api",False))
+        self.assertTrue(d["panel_admin"])
+        self.assertFalse(d.get("hassio_api",False))
         self.assertEqual(set(d["arch"]),{"amd64","aarch64"})
 
 if __name__=="__main__": unittest.main(verbosity=2)

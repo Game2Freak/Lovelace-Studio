@@ -1,4 +1,4 @@
-"""Lovelace Studio local, ingress-only discovery exporter."""
+"""Lovelace Studio local, ingress-only discovery and dashboard manager."""
 import base64
 import binascii
 import datetime
@@ -12,10 +12,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 import yaml
+from dashboard_manager import DashboardManager, StudioError
 
-VERSION = "0.2.1"
+VERSION = "0.3.0"
 ROOT = Path("/homeassistant")
 SHARE = Path("/share")
+MANAGER = DashboardManager(Path("/data/lovelace-studio-backups"), SHARE)
 ASSETS = Path(__file__).resolve().parent
 CSRF = secrets.token_urlsafe(32)
 INGRESS_IP = "172.30.32.2"
@@ -201,6 +203,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'")
         if attachment: self.send_header("Content-Disposition", f'attachment; filename="{attachment}"')
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -214,6 +217,8 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/":
                 body = (ASSETS / "index.html").read_text().replace("__CSRF__", CSRF).encode()
                 self.reply(body,"text/html; charset=utf-8")
+            elif path == "/manager.js":
+                self.reply((ASSETS / "manager.js").read_bytes(), "text/javascript; charset=utf-8")
             elif path == "/api/status":
                 data = collect()
                 self.json_reply({"inventory": data["inventory.json"], "pages": capture_plan(data)["pages"],
@@ -230,7 +235,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_error(404)
         except Exception:
             self.json_reply({"error":"Could not read the requested data. Check the add-on configuration."},500)
-    def read_request_body(self):
+    def read_request_body(self, max_body=MAX_BODY):
         """Accept either fixed-length or ingress-streamed HTTP request bodies."""
         self.connection.settimeout(45)
         encodings = self.headers.get_all("Transfer-Encoding", [])
@@ -261,7 +266,7 @@ class Handler(BaseHTTPRequestHandler):
                         if total > 8192 or len(trailer) > 1024 or not trailer.endswith(b"\r\n"):
                             raise ValueError("Invalid streamed export trailer.")
                     raise ValueError("Too many streamed export trailers.")
-                if size > MAX_BODY - len(body):
+                if size > max_body - len(body):
                     raise ValueError("Export exceeds the size limit. Remove some screenshots and retry.")
                 data = self.rfile.read(size)
                 if len(data) != size or self.rfile.read(2) != b"\r\n":
@@ -272,7 +277,7 @@ class Handler(BaseHTTPRequestHandler):
         size = int(lengths[0])
         if size == 0:
             raise ValueError("Export request body was empty.")
-        if size > MAX_BODY:
+        if size > max_body:
             raise ValueError("Export exceeds the size limit. Remove some screenshots and retry.")
         body = self.rfile.read(size)
         if len(body) != size:
@@ -285,24 +290,32 @@ class Handler(BaseHTTPRequestHandler):
             self.json_reply({"error":"Refresh Lovelace Studio and try again."},403)
             return
         path = urlsplit(self.path).path
-        if path not in ("/api/export","/api/save"):
+        manager_actions = {"list","load","share","preview","apply","backups","backup-download","backup-delete","restore-preview"}
+        manager_prefix = "/api/dashboard/"
+        manager_action = path[len(manager_prefix):] if path.startswith(manager_prefix) else None
+        if path not in ("/api/export","/api/save") and manager_action not in manager_actions:
             self.send_error(404)
             return
         try:
             if self.headers.get_content_type() != "application/json":
                 raise ValueError("Expected JSON.")
-            request = json.loads(self.read_request_body())
+            request = json.loads(self.read_request_body(16 * 1024 * 1024 if manager_action else MAX_BODY))
             if not isinstance(request, dict):
-                raise ValueError("Expected an export object.")
+                raise ValueError("Expected a request object.")
+            if manager_action:
+                self.json_reply(MANAGER.dispatch(manager_action, request))
+                return
             content = make_zip(collect(), request)
             if path == "/api/save":
                 self.json_reply({"path":save_local(content)})
             else:
                 self.reply(content, "application/zip", attachment="lovelace-studio-export.zip")
+        except StudioError as exc:
+            self.json_reply({"error":str(exc)}, exc.status)
         except (ValueError, TypeError, KeyError, RecursionError) as exc:
-            self.json_reply({"error":str(exc)[:200]},400)
+            self.json_reply({"error":"Invalid dashboard request." if manager_action else str(exc)[:200]},400)
         except Exception:
-            self.json_reply({"error":"Export failed. Try fewer screenshots or confirm /share is available."},500)
+            self.json_reply({"error":"Dashboard operation failed. Check the add-on and Home Assistant; do not assume a save succeeded." if manager_action else "Export failed. Try fewer screenshots or confirm /share is available."},500)
 
 if __name__ == "__main__":
     print(f"Lovelace Studio {VERSION} listening on port 8099 (ingress only)", flush=True)

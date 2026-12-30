@@ -1,7 +1,7 @@
 name: Lovelace Studio Beta
-version: '0.2.1'
+version: '0.3.0'
 slug: lovelace_studio
-description: Local dashboard discovery, screenshot collection and export
+description: Local dashboard YAML manager, backups, discovery and export
 url: https://github.com/Game2Freak/Lovelace-Studio/tree/development
 arch: [amd64, aarch64]
 startup: application
@@ -11,6 +11,7 @@ ingress: true
 ingress_port: 8099
 ingress_stream: true
 panel_admin: true
+homeassistant_api: true
 panel_icon: mdi:view-dashboard-outline
 map:
   - type: homeassistant_config

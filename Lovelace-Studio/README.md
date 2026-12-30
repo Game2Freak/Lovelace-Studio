@@ -1,7 +1,9 @@
-# Lovelace Studio Beta — 0.2.1
+# Lovelace Studio Beta — 0.3.0
 
-A locally built, experimental visual discovery add-on for Home Assistant. It reads storage-mode dashboards and selected device, entity, area and floor registry fields, inventories frontend components and dedicated YAML theme files, and creates a local ZIP containing optional screenshot attachments and optional user-supplied live entity metadata.
+Manage existing storage-mode Lovelace dashboards from Home Assistant's admin-only Ingress interface on iPhone or desktop. Load the live raw YAML, download it, save a local copy for Nextpad++, upload or edit YAML, validate, compare, and confirm an update. Backups are written before every confirmed save, with preview-based rollback.
 
-**Beta channel:** add `https://github.com/Game2Freak/Lovelace-Studio#development` to the Home Assistant app store repositories. The existing main-channel installation remains independent.
+The previous read-only discovery, screenshots and design-package exporter remain available on the same page.
 
-No outbound upload, no Home Assistant admin API access, no dashboard imports, and no automation or heating changes. See DOCS.md for usage and limitations.
+**Beta channel:** add `https://github.com/Game2Freak/Lovelace-Studio#development` to the app store repositories. The stable main-channel app remains independent.
+
+This beta now requests Home Assistant Core API access for the dashboard manager. Configuration files remain mapped read-only. No external ports, automatic file watching, user token entry, outbound upload, automation controls or direct writes to `.storage`. See DOCS.md for the update process, security limitations and tests.
